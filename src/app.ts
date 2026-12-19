@@ -1,6 +1,7 @@
 import express, { Application, NextFunction, Request, Response } from 'express';
 import cors from 'cors';
 import router from './routes';
+import globalErrorHandler from './middlewares/globalErrorHandler';
 
 const app: Application = express();
 app.use(cors());
@@ -16,11 +17,6 @@ app.get('/', (req:Request, res: Response) => {
     message: 'Express TypeScript API is running',
   });
 });
-app.use((err: any, req:Request , res: Response, next: NextFunction)=>{
-  res.status(500).json({
-    success: false,
-    message: err.message || 'Internal Server Error',
-  });
-})
+app.use(globalErrorHandler);
 
 export default app;
