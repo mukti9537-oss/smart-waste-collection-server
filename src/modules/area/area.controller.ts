@@ -1,12 +1,13 @@
 import { NextFunction, Request , Response } from "express";
 import { AreaService } from "./area.service";
 
-const getAllAreas = (req:Request, res: Response, next: NextFunction) => {
+const getAllAreas = async(req:Request, res: Response, next: NextFunction) => {
 
 try{
+  const result = await AreaService.getAllAreas();
       res.status(200).json({
     success: true,
-    data: AreaService.getAllAreas(),
+    data: result,
   });
 } catch (error) {
   next(error);
