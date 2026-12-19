@@ -12,7 +12,21 @@ try{
   next(error);
 }
 };
+const createArea = async(req:Request, res: Response, next: NextFunction) => {
+
+try{
+
+  const result = await AreaService.createArea(req.body);
+      res.status(200).json({
+    success: true,
+    data: result,
+  });
+} catch (error) {
+  next(error);
+}
+};
 
 export const AreaController = {
   getAllAreas,
+  createArea,
 };
