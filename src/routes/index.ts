@@ -7,6 +7,7 @@ import { RequestRoutes } from '../modules/request/request.route';
 import { PaymentRoutes } from '../modules/payment/payment.route';
 import { RecyclingRoutes } from '../modules/recycling/recycling.route';
 import { NotificationRoutes } from '../modules/notification/notification.route';
+import { StatsRoutes } from '../modules/stats/stats.route';
 
 const router = Router();
 
@@ -32,6 +33,7 @@ const moduleRoutes = [
   { path: '/payments', route: PaymentRoutes },
   { path: '/recycling-records', route: RecyclingRoutes },
   { path: '/notifications', route: NotificationRoutes },
+  { path: '/stats', route: StatsRoutes },
 ];
 
 moduleRoutes.forEach(({ path, route }) => {
