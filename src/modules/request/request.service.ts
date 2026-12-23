@@ -3,6 +3,7 @@ import { ApiError } from '../../utils/ApiError';
 import type { AuthUser } from '../../types';
 import { Area } from '../area/area.model';
 import { Category } from '../category/category.model';
+import { Notification } from '../notification/notification.model';
 import { User } from '../user/user.model';
 import { Request } from './request.model';
 import type {
@@ -30,6 +31,15 @@ const getDbUserByAuthId = async (authUser: AuthUser) => {
     throw ApiError.forbidden('Your account is inactive.');
   }
   return user;
+};
+
+const notify = async (
+  userId: mongoose.Types.ObjectId | string,
+  title: string,
+  message: string,
+  type: 'REQUEST_UPDATE' | 'ASSIGNMENT' | 'PAYMENT' | 'RECYCLING' | 'SYSTEM' = 'REQUEST_UPDATE',
+) => {
+  await Notification.create({ userId, title, message, type });
 };
 
 const createRequest = async (authUser: AuthUser, payload: CreateRequestPayload) => {
@@ -74,11 +84,10 @@ const createRequest = async (authUser: AuthUser, payload: CreateRequestPayload) 
   }
 
   let requestNumber = generateRequestNumber();
-  // Extremely unlikely collision; retry once.
   const existing = await Request.findOne({ requestNumber });
   if (existing) requestNumber = generateRequestNumber();
 
-  return Request.create({
+  const request = await Request.create({
     requestNumber,
     customerId: customer._id,
     items,
@@ -91,6 +100,14 @@ const createRequest = async (authUser: AuthUser, payload: CreateRequestPayload) 
     status: 'PENDING',
     paymentStatus: 'UNPAID',
   });
+
+  await notify(
+    customer._id,
+    'Request submitted',
+    `Your collection request ${request.requestNumber} has been submitted successfully.`,
+  );
+
+  return request;
 };
 
 const getAllRequests = async (query: RequestListQuery) => {
@@ -174,6 +191,19 @@ const assignRequest = async (id: string, payload: AssignRequestPayload) => {
   request.status = payload.status ?? (scheduledDate ? 'SCHEDULED' : 'ASSIGNED');
 
   await request.save();
+
+  await notify(
+    request.customerId,
+    'Request approved',
+    `Your request ${request.requestNumber} has been approved and assigned to an operator.`,
+  );
+  await notify(
+    operator._id,
+    'New assignment',
+    `You have been assigned to collection request ${request.requestNumber}.`,
+    'ASSIGNMENT',
+  );
+
   return request;
 };
 
@@ -228,8 +258,6 @@ const updateRequestStatus = async (id: string, authUser: AuthUser, payload: any)
       return { ...item, actualWeight };
     }) as typeof request.items;
 
-    // Final fee is calculated on the backend only:
-    // Final Fee = Sum of (Actual Weight x Saved Price per KG)
     request.finalFee = request.items.reduce(
       (sum, item) => sum + (item.actualWeight ?? 0) * item.unitPrice,
       0,
@@ -244,6 +272,16 @@ const updateRequestStatus = async (id: string, authUser: AuthUser, payload: any)
   if (next === 'CANCELLED' && payload.rejectionReason) request.rejectionReason = payload.rejectionReason.trim();
 
   await request.save();
+
+  const messages: Record<string, [string, string]> = {
+    SCHEDULED: ['Pickup scheduled', `Your pickup for request ${request.requestNumber} has been scheduled.`],
+    COLLECTED: ['Waste collected', `Your waste for request ${request.requestNumber} has been collected. Final fee: Tk ${request.finalFee}.`],
+    REJECTED: ['Request rejected', `Your request ${request.requestNumber} was rejected. Reason: ${request.rejectionReason}`],
+    COMPLETED: ['Request completed', `Your request ${request.requestNumber} has been completed.`],
+  };
+  const note = messages[next];
+  if (note) await notify(request.customerId, note[0], note[1]);
+
   return request;
 };
 
