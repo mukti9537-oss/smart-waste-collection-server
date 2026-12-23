@@ -224,7 +224,8 @@ const updateRequestStatus = async (id: string, authUser: AuthUser, payload: any)
     SCHEDULED: ['IN_PROGRESS', 'COLLECTED', 'CANCELLED', 'REJECTED'],
     IN_PROGRESS: ['COLLECTED', 'CANCELLED'],
     COLLECTED: ['AWAITING_PAYMENT', 'COMPLETED'],
-    AWAITING_PAYMENT: ['COMPLETED'],
+    AWAITING_PAYMENT: ['PAID', 'COMPLETED'],
+    PAID: ['COMPLETED'],
     COMPLETED: [],
     CANCELLED: [],
     REJECTED: [],
@@ -267,7 +268,7 @@ const updateRequestStatus = async (id: string, authUser: AuthUser, payload: any)
     if (payload.collectionDate) (request as any).collectionDate = new Date(payload.collectionDate);
   }
 
-  request.status = next === 'COLLECTED' ? ('AWAITING_PAYMENT' as any) : next;
+  request.status = next === 'COLLECTED' ? 'AWAITING_PAYMENT' : next;
   if (next === 'REJECTED') request.rejectionReason = payload.rejectionReason?.trim();
   if (next === 'CANCELLED' && payload.rejectionReason) request.rejectionReason = payload.rejectionReason.trim();
 

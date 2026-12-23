@@ -17,15 +17,18 @@ const createRecord = async (payload: CreateRecyclingRecordPayload) => {
   const request = await Request.findById(payload.requestId);
   if (!request) throw ApiError.notFound('Request not found.');
 
-  if (!['COLLECTED', 'COMPLETED'].includes(request.status)) {
-    throw ApiError.badRequest('Recycling record can only be created for collected or completed requests.');
+  if (!['COLLECTED', 'PAID', 'COMPLETED'].includes(request.status)) {
+    throw ApiError.badRequest('Recycling record can only be created for collected, paid or completed requests.');
   }
 
   const category = await Category.findById(payload.categoryId);
   if (!category) throw ApiError.notFound('Category not found.');
 
-  const existing = await RecyclingRecord.findOne({ requestId: payload.requestId });
-  if (existing) throw ApiError.conflict('A recycling record already exists for this request.');
+  const existing = await RecyclingRecord.findOne({
+    requestId: payload.requestId,
+    categoryId: payload.categoryId,
+  });
+  if (existing) throw ApiError.conflict('A recycling record already exists for this category.');
 
   validateAmounts(payload.actualCollected, payload.recyclable, payload.nonRecyclable);
 
@@ -52,11 +55,10 @@ const getSingleRecord = async (id: string) => {
 };
 
 const getByRequestId = async (requestId: string) => {
-  const record = await RecyclingRecord.findOne({ requestId })
+  return RecyclingRecord.find({ requestId })
     .populate('requestId', 'requestNumber status customerId areaId')
-    .populate('categoryId', 'name pricePerKg');
-  if (!record) throw ApiError.notFound('Recycling record not found for this request.');
-  return record;
+    .populate('categoryId', 'name pricePerKg')
+    .sort({ createdAt: -1 });
 };
 
 const updateRecord = async (id: string, payload: UpdateRecyclingRecordPayload) => {

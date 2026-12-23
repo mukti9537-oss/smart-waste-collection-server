@@ -12,7 +12,33 @@ const createPayment = catchAsync(async (req: Request, res: Response) => {
   sendResponse({
     res,
     statusCode: 201,
-    message: 'Payment created successfully.',
+    message: 'Payment session created successfully.',
+    data: result,
+  });
+});
+
+const createPaymentSession = catchAsync(async (req: Request, res: Response) => {
+  if (!req.user) throw ApiError.unauthorized('Authentication is required.');
+
+  const result = await PaymentService.createPaymentSession(req.user, req.params.requestId as string);
+
+  sendResponse({
+    res,
+    statusCode: 201,
+    message: 'Payment session created successfully.',
+    data: result,
+  });
+});
+
+const verifyPayment = catchAsync(async (req: Request, res: Response) => {
+  if (!req.user) throw ApiError.unauthorized('Authentication is required.');
+
+  const result = await PaymentService.verifyPayment(req.user, req.params.sessionId as string);
+
+  sendResponse({
+    res,
+    statusCode: 200,
+    message: 'Payment verified successfully.',
     data: result,
   });
 });
@@ -69,6 +95,8 @@ const updatePaymentStatus = catchAsync(async (req: Request, res: Response) => {
 
 export const PaymentController = {
   createPayment,
+  createPaymentSession,
+  verifyPayment,
   getMyPayments,
   getAllPayments,
   getSinglePayment,
