@@ -13,5 +13,7 @@ router.get('/', requireAuth, requireRole('ADMIN'), UserController.getAllUsers);
 router.get('/:id', requireAuth, requireRole('ADMIN'), UserController.getSingleUser);
 router.patch('/:id/role', requireAuth, requireRole('ADMIN'), UserController.updateUserRole);
 router.patch('/:id/status', requireAuth, requireRole('ADMIN'), UserController.updateUserStatus);
+router.patch('/:id', requireAuth, requireRole('ADMIN'), UserController.updateUser);
+router.delete('/:id', requireAuth, requireRole('ADMIN'), UserController.deleteUser);
 
 export const UserRoutes = router;

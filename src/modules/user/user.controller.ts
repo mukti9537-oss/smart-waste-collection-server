@@ -89,6 +89,25 @@ const updateUserStatus = catchAsync(async (req: Request, res: Response) => {
     data: result,
   });
 });
+const updateUser = catchAsync(async (req: Request, res: Response) => {
+  const result = await UserService.updateUser(req.params.id as string, req.body);
+  sendResponse({
+    res,
+    statusCode: 200,
+    message: 'Operator updated successfully.',
+    data: result,
+  });
+});
+
+const deleteUser = catchAsync(async (req: Request, res: Response) => {
+  const result = await UserService.deleteUser(req.params.id as string);
+  sendResponse({
+    res,
+    statusCode: 200,
+    message: result.message,
+    data: null,
+  });
+});
 
 export const UserController = {
   getAllUsers,
@@ -98,4 +117,6 @@ export const UserController = {
   updateMyProfile,
   updateUserRole,
   updateUserStatus,
+  updateUser,
+  deleteUser,
 };

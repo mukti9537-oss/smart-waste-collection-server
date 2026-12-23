@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { ApiError } from '../../utils/ApiError';
 import type { AuthUser, UserRole } from '../../types';
 import { User } from './user.model';
@@ -8,6 +9,9 @@ import type {
   UpdateUserStatusPayload,
 } from './user.interface';
 
+const idFilter = (id: string) =>
+  ({ _id: { $in: [id, new mongoose.Types.ObjectId(id)] } }) as any;
+
 const getAllUsers = async (query: { role?: string; isActive?: string }) => {
   const filter: Record<string, unknown> = {};
 
@@ -15,7 +19,32 @@ const getAllUsers = async (query: { role?: string; isActive?: string }) => {
   if (query.isActive === 'true') filter.isActive = true;
   if (query.isActive === 'false') filter.isActive = false;
 
-  return User.find(filter).sort({ createdAt: -1 });
+  const profiles = await User.find(filter).sort({ createdAt: -1 }).lean();
+  const profileEmails = new Set(profiles.map((p) => p.email));
+
+  const authFilter: Record<string, unknown> = {};
+  if (query.role) authFilter.role = query.role;
+
+  const authUsers = await mongoose.connection.db
+    ?.collection('user')
+    .find(authFilter)
+    .sort({ createdAt: -1 })
+    .toArray();
+
+  const missing = (authUsers ?? [])
+    .filter((u) => !profileEmails.has(String(u.email).toLowerCase()))
+    .map((u) => ({
+      _id: u._id,
+      authUserId: String(u._id),
+      name: u.name,
+      email: u.email,
+      role: u.role,
+      phone: u.phone ?? '',
+      isActive: u.isActive !== false,
+      createdAt: u.createdAt,
+    }));
+
+  return [...profiles, ...missing];
 };
 
 const getSingleUser = async (id: string) => {
@@ -64,7 +93,7 @@ const syncUser = async (authUser: AuthUser, payload: SyncUserPayload) => {
   const user = await User.findOneAndUpdate(
     { authUserId: authUser.id },
     { $set: update, $setOnInsert: { isActive: true } },
-    { new: true, upsert: true, runValidators: true },
+    { returnDocument: 'after', upsert: true, runValidators: true },
   );
 
   return user;
@@ -80,7 +109,7 @@ const updateMyProfile = async (authUser: AuthUser, payload: UpdateMyProfilePaylo
         ...(payload.image !== undefined ? { image: payload.image } : {}),
       },
     },
-    { new: true, runValidators: true },
+    { returnDocument: 'after', runValidators: true },
   );
 
   if (!user) {
@@ -94,7 +123,7 @@ const updateUserRole = async (id: string, payload: UpdateUserRolePayload) => {
   const user = await User.findByIdAndUpdate(
     id,
     { $set: { role: payload.role as UserRole } },
-    { new: true, runValidators: true },
+    { returnDocument: 'after', runValidators: true },
   );
 
   if (!user) {
@@ -112,18 +141,67 @@ const updateUserStatus = async (id: string, payload: UpdateUserStatusPayload) =>
   const user = await User.findByIdAndUpdate(
     id,
     { $set: { isActive: payload.isActive } },
-    { new: true, runValidators: true },
+    { returnDocument: 'after', runValidators: true },
   );
+  if (user) return user;
 
-  if (!user) {
-    throw ApiError.notFound('User not found.');
-  }
-
-  return user;
+  const authUser = await mongoose.connection.db
+    ?.collection('user')
+    .findOneAndUpdate(
+      idFilter(id),
+      { $set: { isActive: payload.isActive } },
+      { returnDocument: 'after' },
+    );
+  if (!authUser) throw ApiError.notFound('User not found.');
+  return authUser;
 };
 
 const getByAuthUserId = async (authUserId: string) => {
   return User.findOne({ authUserId });
+};
+
+const updateUser = async (id: string, payload: { name?: string; phone?: string }) => {
+  const user = await User.findByIdAndUpdate(
+    id,
+    { $set: payload },
+    { returnDocument: 'after', runValidators: true },
+  );
+  if (user) return user;
+
+  const authUser = await mongoose.connection.db
+    ?.collection('user')
+    .findOneAndUpdate(idFilter(id), { $set: payload }, { returnDocument: 'after' });
+  if (!authUser) throw ApiError.notFound('User not found.');
+  return authUser;
+};
+
+const deleteUser = async (id: string) => {
+  const user = await User.findById(id);
+  const authUser = await mongoose.connection.db
+    ?.collection('user')
+    .findOne(idFilter(id));
+
+  if (!user && !authUser) throw ApiError.notFound('User not found.');
+
+  const requestCount = await mongoose.connection.db
+    ?.collection('requests')
+    .countDocuments({ assignedOperatorId: new mongoose.Types.ObjectId(id) });
+
+  if (requestCount && requestCount > 0) {
+    if (user) {
+      user.isActive = false;
+      await user.save();
+    }
+    await mongoose.connection.db
+      ?.collection('user')
+      .updateOne(idFilter(id), { $set: { isActive: false } });
+    return { message: 'Operator has collection records, so the account was deactivated instead of deleted.' };
+  }
+
+  if (user) await User.findByIdAndDelete(id);
+  await mongoose.connection.db?.collection('user').deleteOne(idFilter(id));
+
+  return { message: 'Operator deleted successfully.' };
 };
 
 export const UserService = {
@@ -135,4 +213,6 @@ export const UserService = {
   updateUserRole,
   updateUserStatus,
   getByAuthUserId,
+  updateUser,
+  deleteUser,
 };
