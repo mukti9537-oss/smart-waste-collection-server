@@ -177,7 +177,7 @@ const assignRequest = async (id: string, payload: AssignRequestPayload) => {
   return request;
 };
 
-const updateRequestStatus = async (id: string, authUser: AuthUser, payload: UpdateRequestStatusPayload) => {
+const updateRequestStatus = async (id: string, authUser: AuthUser, payload: any) => {
   const request = await Request.findById(id);
   if (!request) throw ApiError.notFound('Request not found.');
 
@@ -190,10 +190,11 @@ const updateRequestStatus = async (id: string, authUser: AuthUser, payload: Upda
 
   const allowed: Record<string, string[]> = {
     PENDING: ['ASSIGNED', 'SCHEDULED', 'REJECTED', 'CANCELLED'],
-    ASSIGNED: ['SCHEDULED', 'IN_PROGRESS', 'CANCELLED', 'REJECTED'],
-    SCHEDULED: ['IN_PROGRESS', 'CANCELLED', 'REJECTED'],
+    ASSIGNED: ['SCHEDULED', 'IN_PROGRESS', 'COLLECTED', 'CANCELLED', 'REJECTED'],
+    SCHEDULED: ['IN_PROGRESS', 'COLLECTED', 'CANCELLED', 'REJECTED'],
     IN_PROGRESS: ['COLLECTED', 'CANCELLED'],
-    COLLECTED: ['COMPLETED'],
+    COLLECTED: ['AWAITING_PAYMENT', 'COMPLETED'],
+    AWAITING_PAYMENT: ['COMPLETED'],
     COMPLETED: [],
     CANCELLED: [],
     REJECTED: [],
@@ -209,30 +210,36 @@ const updateRequestStatus = async (id: string, authUser: AuthUser, payload: Upda
     throw ApiError.badRequest('rejectionReason is required when rejecting a request.');
   }
 
-  if (payload.actualWeights && Array.isArray(payload.actualWeights)) {
-    const weightMap = new Map(payload.actualWeights.map((w) => [String(w.categoryId), w.actualWeight]));
-    request.items = request.items.map((item) => {
-      const actualWeight = weightMap.get(String(item.categoryId));
-      if (typeof actualWeight === 'number') {
-        if (actualWeight < 0) throw ApiError.badRequest('actualWeight cannot be negative.');
-        return { ...item, actualWeight };
+  if (next === 'SCHEDULED') {
+    if (payload.scheduledDate) request.scheduledDate = new Date(payload.scheduledDate);
+    if (payload.scheduledTimeSlot) (request as any).scheduledTimeSlot = payload.scheduledTimeSlot;
+  }
+
+  if (next === 'COLLECTED') {
+    const weights: number[] = payload.actualWeights ?? [];
+    if (weights.length !== request.items.length) {
+      throw ApiError.badRequest('Actual weight is required for every category.');
+    }
+    request.items = request.items.map((item, i) => {
+      const actualWeight = Number(weights[i]);
+      if (!actualWeight || actualWeight <= 0) {
+        throw ApiError.badRequest('Actual weight must be greater than 0.');
       }
-      return item;
+      return { ...item, actualWeight };
     }) as typeof request.items;
+
+    // Final fee is calculated on the backend only:
+    // Final Fee = Sum of (Actual Weight x Saved Price per KG)
+    request.finalFee = request.items.reduce(
+      (sum, item) => sum + (item.actualWeight ?? 0) * item.unitPrice,
+      0,
+    );
+    if (payload.proofImage) (request as any).proofImage = payload.proofImage;
+    if (payload.collectionNotes) (request as any).collectionNotes = payload.collectionNotes;
+    if (payload.collectionDate) (request as any).collectionDate = new Date(payload.collectionDate);
   }
 
-  if (typeof payload.finalFee === 'number') {
-    if (payload.finalFee < 0) throw ApiError.badRequest('finalFee cannot be negative.');
-    request.finalFee = payload.finalFee;
-  } else if (next === 'COMPLETED' && request.finalFee === undefined) {
-    // Default final fee from actual weights when available, else estimated weights.
-    request.finalFee = request.items.reduce((sum, item) => {
-      const weight = typeof item.actualWeight === 'number' ? item.actualWeight : item.estimatedWeight;
-      return sum + weight * item.unitPrice;
-    }, 0);
-  }
-
-  request.status = next;
+  request.status = next === 'COLLECTED' ? ('AWAITING_PAYMENT' as any) : next;
   if (next === 'REJECTED') request.rejectionReason = payload.rejectionReason?.trim();
   if (next === 'CANCELLED' && payload.rejectionReason) request.rejectionReason = payload.rejectionReason.trim();
 

@@ -6,6 +6,7 @@ export const REQUEST_STATUSES = [
   'SCHEDULED',
   'IN_PROGRESS',
   'COLLECTED',
+  'AWAITING_PAYMENT',
   'COMPLETED',
   'CANCELLED',
   'REJECTED',
@@ -46,6 +47,10 @@ export interface IRequest extends Document {
   paymentStatus: RequestPaymentStatus;
   assignedOperatorId?: Types.ObjectId;
   scheduledDate?: Date;
+  scheduledTimeSlot?: string;
+  proofImage?: string;
+  collectionNotes?: string;
+  collectionDate?: Date;
   estimatedFee: number;
   finalFee?: number;
   rejectionReason?: string;
@@ -169,6 +174,22 @@ const requestSchema = new Schema<IRequest>(
       index: true,
     },
     scheduledDate: {
+      type: Date,
+    },
+    scheduledTimeSlot: {
+      type: String,
+      trim: true,
+    },
+    proofImage: {
+      type: String,
+      trim: true,
+    },
+    collectionNotes: {
+      type: String,
+      trim: true,
+      maxlength: [1000, 'Collection notes must be at most 1000 characters.'],
+    },
+    collectionDate: {
       type: Date,
     },
     estimatedFee: {
