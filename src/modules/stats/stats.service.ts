@@ -7,6 +7,7 @@ const getAdminStats = async () => {
   const requests = db().collection('requests');
   const payments = db().collection('payments');
   const recycling = db().collection('recyclingrecords');
+  const areas = db().collection('areas');
 
   const [
     totalCustomers,
@@ -19,7 +20,7 @@ const getAdminStats = async () => {
     users.countDocuments({ role: 'CUSTOMER' }),
     users.countDocuments({ role: 'OPERATOR' }),
     requests.countDocuments(),
-    requests.countDocuments({ status: 'REQUESTED' }),
+    requests.countDocuments({ status: { $in: ['REQUESTED', 'PENDING'] } }),
     requests.countDocuments({ status: 'SCHEDULED' }),
     requests.countDocuments({ status: 'COMPLETED' }),
   ]);
@@ -86,6 +87,90 @@ const getAdminStats = async () => {
     ])
     .toArray();
 
+  // Challenge 3: total collected waste by category (actual weights)
+  const collectedByCategory = await requests
+    .aggregate([
+      { $match: { status: { $in: ['COLLECTED', 'AWAITING_PAYMENT', 'PAID', 'COMPLETED'] } } },
+      { $unwind: '$items' },
+      {
+        $group: {
+          _id: '$items.categoryName',
+          totalCollected: { $sum: { $ifNull: ['$items.actualWeight', 0] } },
+          requests: { $sum: 1 },
+        },
+      },
+      { $sort: { totalCollected: -1 } },
+    ])
+    .toArray();
+
+  // Challenge 3: area-wise collection statistics
+  const areaStats = await requests
+    .aggregate([
+      {
+        $group: {
+          _id: '$areaId',
+          totalRequests: { $sum: 1 },
+          completedRequests: {
+            $sum: { $cond: [{ $eq: ['$status', 'COMPLETED'] }, 1, 0] },
+          },
+          totalRevenue: { $sum: { $ifNull: ['$finalFee', 0] } },
+        },
+      },
+      {
+        $lookup: {
+          from: 'areas',
+          localField: '_id',
+          foreignField: '_id',
+          as: 'area',
+        },
+      },
+      { $unwind: { path: '$area', preserveNullAndEmptyArrays: true } },
+      {
+        $project: {
+          _id: 0,
+          areaName: { $ifNull: ['$area.name', 'Unknown Area'] },
+          totalRequests: 1,
+          completedRequests: 1,
+          totalRevenue: 1,
+        },
+      },
+      { $sort: { totalRequests: -1 } },
+    ])
+    .toArray();
+
+  // Challenge 3: recycling center performance
+  const recyclingCenterStats = await recycling
+    .aggregate([
+      {
+        $group: {
+          _id: '$recyclingCenter',
+          totalRecords: { $sum: 1 },
+          totalCollected: { $sum: '$actualCollected' },
+          totalRecyclable: { $sum: '$recyclable' },
+          totalNonRecyclable: { $sum: '$nonRecyclable' },
+        },
+      },
+      { $sort: { totalCollected: -1 } },
+    ])
+    .toArray();
+
+  // Challenge 3: monthly waste collection statistics
+  const monthlyCollection = await recycling
+    .aggregate([
+      {
+        $group: {
+          _id: { $dateToString: { format: '%Y-%m', date: '$createdAt' } },
+          totalCollected: { $sum: '$actualCollected' },
+          totalRecyclable: { $sum: '$recyclable' },
+          totalNonRecyclable: { $sum: '$nonRecyclable' },
+        },
+      },
+      { $sort: { _id: 1 } },
+    ])
+    .toArray();
+
+  void areas;
+
   return {
     totalCustomers,
     totalOperators,
@@ -101,6 +186,10 @@ const getAdminStats = async () => {
     categoryDistribution,
     monthlyRequests,
     monthlyRevenue,
+    collectedByCategory,
+    areaStats,
+    recyclingCenterStats,
+    monthlyCollection,
   };
 };
 
