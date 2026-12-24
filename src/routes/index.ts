@@ -8,6 +8,7 @@ import { PaymentRoutes } from '../modules/payment/payment.route';
 import { RecyclingRoutes } from '../modules/recycling/recycling.route';
 import { NotificationRoutes } from '../modules/notification/notification.route';
 import { StatsRoutes } from '../modules/stats/stats.route';
+import { AiRoutes } from '../modules/ai/ai.route';
 
 const router = Router();
 
@@ -34,6 +35,7 @@ const moduleRoutes = [
   { path: '/recycling-records', route: RecyclingRoutes },
   { path: '/notifications', route: NotificationRoutes },
   { path: '/stats', route: StatsRoutes },
+  { path: '/ai', route: AiRoutes },
 ];
 
 moduleRoutes.forEach(({ path, route }) => {
